@@ -1,0 +1,28 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+html, body {
+  height: 100%;
+}
+
+/* Markdown viewer tweaks */
+.prose-brain h1 { @apply text-3xl font-semibold text-strategy mb-4; }
+.prose-brain h2 { @apply text-2xl font-semibold text-strategy mt-8 mb-3; }
+.prose-brain h3 { @apply text-xl font-semibold text-strategy mt-6 mb-2; }
+.prose-brain p { @apply my-3 leading-relaxed; }
+.prose-brain ul { @apply list-disc pl-6 my-3 space-y-1; }
+.prose-brain ol { @apply list-decimal pl-6 my-3 space-y-1; }
+.prose-brain a { @apply text-momentum underline hover:text-results; }
+.prose-brain code { @apply bg-canvas/50 px-1.5 py-0.5 rounded text-sm; }
+.prose-brain pre { @apply bg-framework text-clarity p-3 rounded overflow-x-auto my-3 text-sm; }
+.prose-brain pre code { @apply bg-transparent p-0; }
+.prose-brain blockquote { @apply border-l-4 border-momentum pl-4 italic text-framework/80 my-3; }
+.prose-brain table { @apply w-full my-4 border-collapse; }
+.prose-brain th { @apply bg-atmosphere text-left px-3 py-2 border border-canvas font-semibold; }
+.prose-brain td { @apply px-3 py-2 border border-canvas align-top; }
+.prose-brain hr { @apply border-canvas my-6; }
