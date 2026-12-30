@@ -5,7 +5,7 @@ import { buildNavTree } from '@/lib/wiki';
 import Nav from '@/components/Nav';
 import SignOutButton from '@/components/SignOutButton';
 import Link from 'next/link';
-import { MessageSquare, BookOpen } from 'lucide-react';
+import { MessageSquare, BookOpen, CheckSquare } from 'lucide-react';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await auth();
@@ -24,10 +24,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </Link>
         </div>
         <div className="p-2 border-b border-clarity/10 flex gap-1">
-          <Link href="/wiki/wiki/INDEX" className="flex-1 flex items-center gap-2 px-2 py-1.5 rounded hover:bg-clarity/10 text-sm">
+          <Link href="/wiki/wiki/INDEX" className="flex-1 flex items-center gap-1.5 px-2 py-1.5 rounded hover:bg-clarity/10 text-sm">
             <BookOpen size={14} /> Wiki
           </Link>
-          <Link href="/chat" className="flex-1 flex items-center gap-2 px-2 py-1.5 rounded hover:bg-clarity/10 text-sm">
+          <Link href="/tasks" className="flex-1 flex items-center gap-1.5 px-2 py-1.5 rounded hover:bg-clarity/10 text-sm">
+            <CheckSquare size={14} /> Tasks
+          </Link>
+          <Link href="/chat" className="flex-1 flex items-center gap-1.5 px-2 py-1.5 rounded hover:bg-clarity/10 text-sm">
             <MessageSquare size={14} /> Chat
           </Link>
         </div>
