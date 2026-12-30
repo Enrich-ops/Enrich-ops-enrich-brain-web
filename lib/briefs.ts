@@ -3,8 +3,18 @@
  * Table is created on first access; no migration script needed.
  */
 
-import { sql } from '@vercel/postgres';
+import { createPool } from '@vercel/postgres';
 import { ALL_FIELDS, COVER_FIELDS, type BriefStatus } from './brief-schema';
+
+// Explicitly use the brain-web-db Postgres store. The Vercel integration
+// prefixes env vars with the store name (uppercased, underscores), so
+// `brain-web-db` becomes BRAIN_WEB_DB_*. Falls back to the unprefixed
+// POSTGRES_URL for local dev or if the store is ever reattached unprefixed.
+const connectionString =
+  process.env.BRAIN_WEB_DB_POSTGRES_URL ?? process.env.POSTGRES_URL;
+
+const pool = createPool({ connectionString });
+const sql = pool.sql.bind(pool);
 
 export type DeliverableRow = Partial<Record<string, string>>;
 export type LinkRow = { label?: string; url?: string };
