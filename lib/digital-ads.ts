@@ -73,6 +73,17 @@ type McpSession = { sessionId: string | null; nextId: number };
 let mcpSession: McpSession | null = null;
 let mcpInitPromise: Promise<McpSession> | null = null;
 
+function decodeJwtPayload(jwt: string): unknown {
+  try {
+    const part = jwt.split('.')[1] ?? '';
+    const pad = part.length % 4 === 0 ? '' : '='.repeat(4 - (part.length % 4));
+    const json = Buffer.from(part.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64').toString('utf8');
+    return JSON.parse(json);
+  } catch {
+    return { decodeError: true };
+  }
+}
+
 async function mcpPost<T = unknown>(body: unknown, sessionId?: string | null, jwt?: string): Promise<{ response: JsonRpcResponse<T>; sessionId: string | null }> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -82,7 +93,9 @@ async function mcpPost<T = unknown>(body: unknown, sessionId?: string | null, jw
   if (SUPABASE_PUBLISHABLE_KEY) headers['apikey'] = SUPABASE_PUBLISHABLE_KEY;
   if (sessionId) headers['Mcp-Session-Id'] = sessionId;
 
-  const res = await fetch(`${SUPABASE_URL}/functions/v1/mcp`, {
+  const url = `${SUPABASE_URL}/functions/v1/mcp`;
+  const method = (body as { method?: string })?.method ?? '(no method)';
+  const res = await fetch(url, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
@@ -92,6 +105,23 @@ async function mcpPost<T = unknown>(body: unknown, sessionId?: string | null, jw
 
   if (!res.ok) {
     const text = await res.text().catch(() => '');
+    const respHeaders: Record<string, string> = {};
+    res.headers.forEach((v, k) => { respHeaders[k] = v; });
+    // DIAG: log everything we can about this failure so we can see why MCP rejected us.
+    console.error('[digital-ads/mcp] FAIL', JSON.stringify({
+      url,
+      jsonRpcMethod: method,
+      status: res.status,
+      statusText: res.statusText,
+      responseHeaders: respHeaders,
+      responseBody: text.slice(0, 1000),
+      sentHeaders: {
+        hasAuthorization: !!headers['Authorization'],
+        apikeyPrefix: SUPABASE_PUBLISHABLE_KEY ? SUPABASE_PUBLISHABLE_KEY.slice(0, 20) : null,
+        sessionId: sessionId ?? null,
+      },
+      jwtPayload: jwt ? decodeJwtPayload(jwt) : null,
+    }));
     throw new Error(`MCP ${res.status}: ${text.slice(0, 300)}`);
   }
 
