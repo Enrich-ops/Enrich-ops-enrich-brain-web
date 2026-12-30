@@ -31,6 +31,12 @@ export type ClientAccountError = {
   error: string;
 };
 
+export type ClientBudgets = {
+  month: string;
+  total: number;
+  by_platform: Array<{ platform: string; budget: number }>;
+};
+
 export type ClientSpend = {
   client_code: string;
   client_name: string;
@@ -42,6 +48,7 @@ export type ClientSpend = {
   total_gross_spend: number;
   platforms: PlatformSpend[];
   errors: ClientAccountError[];
+  budgets?: ClientBudgets;
 };
 
 export type DigitalAdsResponse = {
@@ -93,24 +100,83 @@ export async function getDigitalAds(opts: {
   return data;
 }
 
-/** Compact Teamwork-style snapshot for the chat system prompt. */
+/** Current UTC day as a fraction of the current month (0..1). */
+export function monthProgressFraction(d: Date = new Date()): number {
+  const year = d.getUTCFullYear();
+  const month = d.getUTCMonth();
+  const dayOfMonth = d.getUTCDate();
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return dayOfMonth / daysInMonth;
+}
+
+export type PacingStatus = 'no-budget' | 'no-spend' | 'under' | 'on-track' | 'over';
+export type Pacing = {
+  budget: number;
+  spent: number;
+  pctSpent: number;        // spent / budget, as a fraction (0..∞)
+  pctMonthElapsed: number; // 0..1
+  delta: number;           // pctSpent - pctMonthElapsed (negative = under, positive = over)
+  status: PacingStatus;
+  label: string;           // human-friendly: "12% over", "on pace", "22% under"
+};
+
+/**
+ * Compare gross spend to the saved monthly budget. Pacing is measured as the
+ * gap between "percent of budget spent" and "percent of month elapsed", so a
+ * steady run produces ~0. Budgets are compared against gross spend because
+ * budgets are client-facing figures.
+ */
+export function pacingFor(client: ClientSpend, now: Date = new Date()): Pacing {
+  const budget = client.budgets?.total ?? 0;
+  const spent = client.total_gross_spend;
+  const pctMonthElapsed = monthProgressFraction(now);
+
+  if (budget <= 0) {
+    return { budget, spent, pctSpent: 0, pctMonthElapsed, delta: 0, status: 'no-budget', label: 'no budget' };
+  }
+  if (spent <= 0) {
+    return { budget, spent, pctSpent: 0, pctMonthElapsed, delta: -pctMonthElapsed, status: 'no-spend', label: 'no spend' };
+  }
+  const pctSpent = spent / budget;
+  const delta = pctSpent - pctMonthElapsed;
+  const deltaPct = Math.round(delta * 100);
+  let status: PacingStatus;
+  if (Math.abs(delta) <= 0.05) status = 'on-track';
+  else if (delta > 0) status = 'over';
+  else status = 'under';
+  const label =
+    status === 'on-track' ? 'on pace' :
+    status === 'over' ? `${deltaPct}% over` :
+    `${Math.abs(deltaPct)}% under`;
+  return { budget, spent, pctSpent, pctMonthElapsed, delta, status, label };
+}
+
+/** Compact snapshot for the chat system prompt. */
 export async function digitalAdsSummaryForBrain(): Promise<string> {
   try {
     const data = await getDigitalAds({});
     const totalGross = data.clients.reduce((t, c) => t + (c.total_gross_spend || 0), 0);
     const totalNet = data.clients.reduce((t, c) => t + (c.total_net_spend || 0), 0);
+    const totalBudget = data.clients.reduce((t, c) => t + (c.budgets?.total ?? 0), 0);
     const totalErrors = data.clients.reduce((t, c) => t + c.errors.length, 0);
+    const monthPctLabel = Math.round(monthProgressFraction() * 100);
 
     const lines = [...data.clients]
       .sort((a, b) => b.total_gross_spend - a.total_gross_spend)
       .map((c) => {
-        if (!c.total_gross_spend) return `- ${c.client_code} (${c.client_name}): no spend`;
+        const p = pacingFor(c);
         const platforms = c.platforms
-          .filter((p) => p.gross_spend > 0)
-          .map((p) => `${p.platform} $${Math.round(p.gross_spend).toLocaleString()}`)
+          .filter((pp) => pp.gross_spend > 0)
+          .map((pp) => `${pp.platform} $${Math.round(pp.gross_spend).toLocaleString()}`)
           .join(', ');
+        const spendPart = c.total_gross_spend > 0
+          ? `$${Math.round(c.total_gross_spend).toLocaleString()} gross`
+          : 'no spend';
+        const budgetPart = p.budget > 0
+          ? ` · budget $${Math.round(p.budget).toLocaleString()} · ${p.label}`
+          : ' · no budget set';
         const errFlag = c.errors.length ? ` · ${c.errors.length} platform error${c.errors.length === 1 ? '' : 's'}` : '';
-        return `- ${c.client_code} (${c.client_name}): $${Math.round(c.total_gross_spend).toLocaleString()} gross · ${platforms}${errFlag}`;
+        return `- ${c.client_code} (${c.client_name}): ${spendPart}${budgetPart}${platforms ? ` · ${platforms}` : ''}${errFlag}`;
       })
       .join('\n');
 
@@ -119,10 +185,13 @@ export async function digitalAdsSummaryForBrain(): Promise<string> {
       .join('\n');
 
     return `LIVE DIGITAL ADS SNAPSHOT (${data.start_date} → ${data.end_date}, as of ${data.as_of}, cached 10 min)
-Active ad clients: ${data.clients.length}. Total gross: $${Math.round(totalGross).toLocaleString()} (net $${Math.round(totalNet).toLocaleString()}). Platform errors: ${totalErrors}.
+Active ad clients: ${data.clients.length}. Month is ${monthPctLabel}% elapsed.
+Total gross spend: $${Math.round(totalGross).toLocaleString()} (net $${Math.round(totalNet).toLocaleString()}). Total monthly budget: $${Math.round(totalBudget).toLocaleString()}. Platform errors: ${totalErrors}.
 
-PER-CLIENT GROSS SPEND:
-${lines || '(no clients)'}${errorLines ? `\n\nPLATFORM ERRORS (ad accounts the dashboard couldn't read):\n${errorLines}` : ''}`;
+Pacing is "percent of budget spent" minus "percent of month elapsed" — on-pace is within ±5%.
+
+PER-CLIENT (sorted by gross spend MTD):
+${lines || '(no clients)'}${errorLines ? `\n\nPLATFORM ERRORS (ad accounts the dashboard couldn't read; spend excludes them):\n${errorLines}` : ''}`;
   } catch (e: any) {
     return `LIVE DIGITAL ADS SNAPSHOT: unavailable (${e?.message ?? 'unknown error'})`;
   }
