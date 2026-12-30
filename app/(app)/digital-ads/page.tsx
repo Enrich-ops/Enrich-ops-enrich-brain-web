@@ -1,4 +1,4 @@
-import { getDigitalAds } from '@/lib/digital-ads';
+import { getDigitalAds, pacingFor, monthProgressFraction, type Pacing } from '@/lib/digital-ads';
 import { AlertCircle } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
@@ -10,17 +10,18 @@ function money(n: number): string {
   return `$${Math.round(n).toLocaleString()}`;
 }
 
-function monthProgressPct(): number {
-  const now = new Date();
-  const year = now.getUTCFullYear();
-  const month = now.getUTCMonth();
-  const dayOfMonth = now.getUTCDate();
-  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  return Math.round((dayOfMonth / daysInMonth) * 100);
+function pacingStyle(p: Pacing): string {
+  switch (p.status) {
+    case 'over':      return 'bg-red-100 text-red-800';
+    case 'under':     return 'bg-amber-100 text-amber-800';
+    case 'on-track':  return 'bg-emerald-100 text-emerald-800';
+    case 'no-spend':  return 'bg-canvas text-framework/70';
+    case 'no-budget': return 'bg-canvas text-framework/40';
+  }
 }
 
 export default async function DigitalAdsPage() {
-  const monthPct = monthProgressPct();
+  const monthPct = Math.round(monthProgressFraction() * 100);
 
   let data: Awaited<ReturnType<typeof getDigitalAds>>;
   try {
@@ -40,13 +41,16 @@ export default async function DigitalAdsPage() {
     );
   }
 
-  const rows = [...data.clients].sort((a, b) => b.total_gross_spend - a.total_gross_spend);
-  const totalGross = rows.reduce((t, r) => t + r.total_gross_spend, 0);
-  const totalNet = rows.reduce((t, r) => t + r.total_net_spend, 0);
+  const rows = [...data.clients]
+    .map((c) => ({ client: c, pacing: pacingFor(c) }))
+    .sort((a, b) => b.client.total_gross_spend - a.client.total_gross_spend);
+  const totalGross = rows.reduce((t, r) => t + r.client.total_gross_spend, 0);
+  const totalNet = rows.reduce((t, r) => t + r.client.total_net_spend, 0);
+  const totalBudget = rows.reduce((t, r) => t + (r.client.budgets?.total ?? 0), 0);
   const activePlatforms = PLATFORM_ORDER.filter((p) =>
-    rows.some((r) => r.platforms.some((pp) => pp.platform === p && pp.gross_spend > 0)),
+    rows.some((r) => r.client.platforms.some((pp) => pp.platform === p && pp.gross_spend > 0)),
   );
-  const accountErrors = rows.flatMap((r) => r.errors.map((e) => ({ client: r.client_code, ...e })));
+  const accountErrors = rows.flatMap((r) => r.client.errors.map((e) => ({ client: r.client.client_code, ...e })));
 
   return (
     <div className="p-8 max-w-7xl">
@@ -57,7 +61,7 @@ export default async function DigitalAdsPage() {
         </div>
       </div>
       <p className="text-sm text-framework mb-4">
-        {rows.length} active clients · gross <span className="font-semibold text-strategy">{money(totalGross)}</span> · net {money(totalNet)}
+        {rows.length} active clients · gross <span className="font-semibold text-strategy">{money(totalGross)}</span> of budget {money(totalBudget)} · net {money(totalNet)}
         <span className="text-framework/70"> · live from the digital dashboard (cached 10&nbsp;min)</span>
       </p>
 
@@ -84,6 +88,8 @@ export default async function DigitalAdsPage() {
               <th className="px-3 py-2 w-24">Code</th>
               <th className="px-3 py-2">Client</th>
               <th className="px-3 py-2 text-right">Gross</th>
+              <th className="px-3 py-2 text-right">Budget</th>
+              <th className="px-3 py-2 text-center">Pacing</th>
               <th className="px-3 py-2 text-right">Net</th>
               {activePlatforms.map((p) => (
                 <th key={p} className="px-3 py-2 text-right capitalize">{p}</th>
@@ -91,8 +97,8 @@ export default async function DigitalAdsPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-canvas">
-            {rows.map((r) => {
-              const byPlat = new Map(r.platforms.map((p) => [p.platform, p.gross_spend]));
+            {rows.map(({ client: r, pacing: p }) => {
+              const byPlat = new Map(r.platforms.map((pp) => [pp.platform, pp.gross_spend]));
               return (
                 <tr key={r.client_code} className="hover:bg-atmosphere/40">
                   <td className="px-3 py-2 font-mono text-xs text-framework">{r.client_code}</td>
@@ -101,11 +107,15 @@ export default async function DigitalAdsPage() {
                     {r.team_lead && <div className="text-xs text-framework/60">{r.team_lead}</div>}
                   </td>
                   <td className="px-3 py-2 text-right font-medium text-strategy">{r.total_gross_spend > 0 ? money(r.total_gross_spend) : '—'}</td>
+                  <td className="px-3 py-2 text-right text-framework/80">{p.budget > 0 ? money(p.budget) : <span className="text-framework/30">—</span>}</td>
+                  <td className="px-3 py-2 text-center">
+                    <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${pacingStyle(p)}`}>{p.label}</span>
+                  </td>
                   <td className="px-3 py-2 text-right text-framework/80">{r.total_net_spend > 0 ? money(r.total_net_spend) : '—'}</td>
-                  {activePlatforms.map((p) => {
-                    const v = byPlat.get(p) ?? 0;
+                  {activePlatforms.map((pl) => {
+                    const v = byPlat.get(pl) ?? 0;
                     return (
-                      <td key={p} className="px-3 py-2 text-right text-framework/80">
+                      <td key={pl} className="px-3 py-2 text-right text-framework/80">
                         {v > 0 ? money(v) : <span className="text-framework/30">—</span>}
                       </td>
                     );
@@ -116,10 +126,14 @@ export default async function DigitalAdsPage() {
             <tr className="bg-foundation font-semibold">
               <td className="px-3 py-2" colSpan={2}>Total</td>
               <td className="px-3 py-2 text-right text-strategy">{money(totalGross)}</td>
+              <td className="px-3 py-2 text-right">{money(totalBudget)}</td>
+              <td className="px-3 py-2 text-center text-xs text-framework/70">
+                {totalBudget > 0 ? `${Math.round((totalGross / totalBudget) * 100)}% of budget · ${monthPct}% of month` : '—'}
+              </td>
               <td className="px-3 py-2 text-right">{money(totalNet)}</td>
               {activePlatforms.map((p) => {
                 const total = rows.reduce(
-                  (t, r) => t + (r.platforms.find((pp) => pp.platform === p)?.gross_spend ?? 0),
+                  (t, r) => t + (r.client.platforms.find((pp) => pp.platform === p)?.gross_spend ?? 0),
                   0,
                 );
                 return (
