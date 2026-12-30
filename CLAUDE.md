@@ -17,6 +17,7 @@ This is a Next.js 15 (App Router) app that serves Enrich's company brain (`Enric
 - **Anthropic SDK.** Default model from `ANTHROPIC_MODEL` env; chat streams responses.
 - **react-markdown + remark-gfm** for rendering. Custom link component resolves `[[page-name]]` to internal routes.
 - **Teamwork Projects API v3** (`lib/teamwork.ts`) for live tasks and projects. Basic auth (API key as username, `x` as password). 10-min in-memory cache. Feeds the `/tasks` page and the chat system prompt.
+- **Digital-ads dashboard MCP** (`lib/digital-ads.ts`) — the Lovable `client-whisperer` dashboard exposes an MCP server at `https://mqmjkvklmkblyhjvnzrl.supabase.co/functions/v1/mcp` with tools `list_clients`, `get_client`, `list_client_budgets`, `get_gross_spend`. Brain-web signs in as a dedicated service Supabase user (env `ADS_SERVICE_USER_*`) and calls the tools over JSON-RPC/HTTP. Feeds the `/digital-ads` page and the chat system prompt.
 
 ## File map
 
