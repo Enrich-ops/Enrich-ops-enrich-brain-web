@@ -56,6 +56,52 @@ Edit `AUTH_MICROSOFT_ENTRA_ID_ISSUER` in Vercel. Use a specific tenant URL to li
 ### Add a new API route
 `app/api/<name>/route.ts`. Always check session: `const session = await auth(); if (!session) return new Response('Unauthorized', { status: 401 });`.
 
+## Setup gotchas (learned the hard way)
+
+### Vercel preview + production URLs each need their own Entra redirect URI
+Entra matches the callback URL **exactly** — `AADSTS50011` is the error. Vercel
+gives the app three domains:
+
+- `enrich-ops-enrich-brain-web.vercel.app` (production alias — the one you'd type)
+- `enrich-ops-enrich-brain-web-git-main-enrich3.vercel.app` (git-branch preview)
+- `enrich-ops-enrich-brain-<hash>-enrich3.vercel.app` (per-deployment)
+
+Register the **callback path** (`/api/auth/callback/microsoft-entra-id`) on each
+domain you'll sign in from. Bare `https://<domain>/` entries are useless — Entra
+only accepts the exact URL including the callback path.
+
+Entra admin → App registrations → Enrich Brain Web → Authentication →
+Add platform → Web → paste the full URL.
+
+### `AUTH_TRUST_HOST=true` is mandatory on Vercel
+Without it, Auth.js v5 throws `UnknownAction: Unsupported action` on the callback
+step. Already set in Vercel; keep it set.
+
+### GitHub fine-grained PAT gotchas
+A 404 from `/repos/Enrich-ops/enrich_brain/...` means the PAT exists but can't
+see the repo. Three causes, most to least common:
+
+1. **Resource owner is wrong.** When creating the PAT, the "Resource owner"
+   dropdown offers your personal account *and* every org you belong to. If you
+   pick personal, the PAT can't touch org repos even if you ticked them. Must
+   be set to `Enrich-ops`.
+2. **Org disallows fine-grained PATs.** Org Settings → Third-party access →
+   Personal access tokens → "Allow access via fine-grained personal access
+   tokens". Ryan is an org admin and can toggle this.
+3. **Token pending org approval.** Same settings page has a Pending requests
+   list — approve there.
+
+### Route handler syntax for Auth.js v5
+`app/api/auth/[...nextauth]/route.ts` must be:
+
+```ts
+import { handlers } from '@/lib/auth';
+export const { GET, POST } = handlers;
+```
+
+Do not use the `with { 'resolution-mode': 'import' }` TypeScript syntax — it
+transpiles to something Vercel's runtime rejects.
+
 ## Related
 - Brain repo: `Enrich-ops/enrich_brain`
 - Brain operating manual: `enrich_brain/CLAUDE.md`
