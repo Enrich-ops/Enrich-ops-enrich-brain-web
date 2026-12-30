@@ -18,6 +18,7 @@ This is a Next.js 15 (App Router) app that serves Enrich's company brain (`Enric
 - **react-markdown + remark-gfm** for rendering. Custom link component resolves `[[page-name]]` to internal routes.
 - **Teamwork Projects API v3** (`lib/teamwork.ts`) for live tasks and projects. Basic auth (API key as username, `x` as password). 10-min in-memory cache. Feeds the `/tasks` page and the chat system prompt.
 - **Digital-ads dashboard read-only API** (`lib/digital-ads.ts`) — the Lovable `client-whisperer` dashboard exposes a dedicated server-to-server endpoint at `{ADS_SUPABASE_URL}/functions/v1/brain-web-digital-ads`. Brain-web authenticates with `Authorization: Bearer {BRAIN_WEB_API_KEY}` (a revocable key created in the dashboard's Settings → API Keys). Returns active clients, per-platform gross+net MTD spend, and a per-client `errors` list for ad accounts that couldn't be read. 10-min in-memory cache. Feeds the `/digital-ads` page and the chat system prompt.<br><br>**Why not MCP:** the dashboard's MCP server (`/functions/v1/mcp`) requires OAuth 2.1 tokens with a `client_id` claim (DCR flow). Plain Supabase user JWTs don't carry that claim, so the dedicated read-only endpoint is the sanctioned path for server-to-server callers. Don't try to swap back to MCP without doing the full DCR dance.
+- **Creative briefs** (`lib/briefs.ts` + `lib/brief-schema.ts`) — the handoff form from Account to Creative, ported from Vic Marrele's standalone Claude artifact so it lives behind Enrich's Entra sign-in. Vercel Postgres backs it (table `briefs`, created on first access). Field schema in `brief-schema.ts` is a faithful copy of the artifact — keep keys, labels, help text, and required flags in sync if Vic updates his version. Status machine: `draft` → `submitted` → `progress` (Creative approves) → `complete`. Any status can `reopen` back to draft. API routes under `app/api/briefs/`. UI under `app/(app)/briefs/`. Feeds the chat system prompt (summary of open briefs). Pending: SharePoint + Teamwork auto-push on approval — see `wiki/ai-operating-system-roadmap.md` in the brain repo for the spec.
 
 ## File map
 
@@ -27,20 +28,28 @@ app/
     layout.tsx           # shell: nav + content pane
     page.tsx             # wiki home (shows INDEX.md)
     wiki/[...slug]/      # markdown viewer
-    edit/[...slug]/      # edit form
+    edit/[...slug]/      # edit form for wiki pages (opens brain PR)
     chat/                # chat UI
+    tasks/               # live Teamwork tasks
+    digital-ads/         # live ad spend + pacing
+    briefs/              # creative briefs — list/new/[id]/edit
   api/
     auth/[...nextauth]/  # Auth.js handler
     chat/                # streaming chat endpoint
-    brain/edit/          # POST: creates branch + PR
+    brain/edit/          # POST: creates branch + PR against enrich_brain
+    briefs/              # GET list, POST new, [id] CRUD, [id]/submit|approve|complete|reopen
   signin/                # public sign-in page
   layout.tsx             # root layout, fonts, session provider
-components/              # client components (Nav, Chat, EditForm, MarkdownView)
+components/              # client components (Nav, Chat, EditForm, MarkdownView, BriefEditor, BriefActions, BriefsFilter)
 lib/
   auth.ts                # Auth.js config
   github.ts              # Octokit wrapper
-  claude.ts              # Anthropic wrapper
+  claude.ts              # Anthropic wrapper (system prompt stitches brain + Teamwork + ads + briefs)
   wiki.ts                # tree shaping, link resolution
+  teamwork.ts            # Teamwork Projects API wrapper
+  digital-ads.ts         # client-whisperer brain-web-digital-ads endpoint wrapper
+  briefs.ts              # Vercel Postgres persistence + status machine
+  brief-schema.ts        # creative brief field schema (faithful port of Vic's artifact)
 middleware.ts            # redirect unauthenticated to /signin
 ```
 
