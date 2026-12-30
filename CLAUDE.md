@@ -16,6 +16,7 @@ This is a Next.js 15 (App Router) app that serves Enrich's company brain (`Enric
 - **Octokit (`@octokit/rest`)** for GitHub. Rate-limited; cache responses in memory where cheap.
 - **Anthropic SDK.** Default model from `ANTHROPIC_MODEL` env; chat streams responses.
 - **react-markdown + remark-gfm** for rendering. Custom link component resolves `[[page-name]]` to internal routes.
+- **Teamwork Projects API v3** (`lib/teamwork.ts`) for live tasks and projects. Basic auth (API key as username, `x` as password). 10-min in-memory cache. Feeds the `/tasks` page and the chat system prompt.
 
 ## File map
 
@@ -55,6 +56,14 @@ Edit `AUTH_MICROSOFT_ENTRA_ID_ISSUER` in Vercel. Use a specific tenant URL to li
 
 ### Add a new API route
 `app/api/<name>/route.ts`. Always check session: `const session = await auth(); if (!session) return new Response('Unauthorized', { status: 401 });`.
+
+### Add a new live-data source
+Follow the Teamwork pattern (`lib/teamwork.ts` + `app/(app)/tasks/page.tsx`):
+1. Make a lib wrapper with a core `fetch` helper, per-URL 10-min cache, and a `summaryForBrain()` that returns compact plain text.
+2. Expose typed read functions for the pages that need them.
+3. Catch errors in `summaryForBrain()` — the chat prompt must still render if the source is down.
+4. Add a nav entry + page under `app/(app)/`.
+5. Wire the `summaryForBrain()` into `lib/claude.ts`'s `buildSystemPrompt` (parallel with the brain fetch).
 
 ## Setup gotchas (learned the hard way)
 
